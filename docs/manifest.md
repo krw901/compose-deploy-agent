@@ -11,6 +11,7 @@ services:
     service: web                 # compose 文件里的服务名
     image: registry.example.com/web   # 镜像仓库地址（不含 tag）
     # tag_env: IMAGE_TAG         # 可选，默认 IMAGE_TAG
+    # tag_pattern: '^v[0-9]+\.[0-9]+\.[0-9]+$'  # 可选，限制允许部署的 tag 正则
 ```
 
 对应的 compose 文件需要用该环境变量引用镜像 tag，并要求变量必须存在：
@@ -46,7 +47,27 @@ agent 拉取时使用 `docker compose pull --policy always`，因此即使始终
 
 手写清单时 `tag_env` 的默认值仍是 `IMAGE_TAG`，不受影响。
 
-向导重新生成清单时，下文的 `image_ref`、`post_deploy`、`access`、`oidc` 只对「原样保留」的服务和段落有效：被重新选中的已纳管服务会按扫描结果重建，`access` 和顶层 `oidc` 段不会写回。使用这些字段的清单请手工维护，重新生成后务必核对。
+向导重新生成清单时，下文的 `tag_pattern`、`image_ref`、`post_deploy`、`access`、`oidc` 只对「原样保留」的服务和段落有效：被重新选中的已纳管服务会按扫描结果重建，`access` 和顶层 `oidc` 段不会写回。使用这些字段的清单请手工维护，重新生成后务必核对。
+
+### 自定义 tag 格式限制（`tag_pattern`，可选）
+
+默认情况下（未配置 `tag_pattern`），部署请求中的 `tag` 只做基础安全校验：不允许为空，不允许包含换行符（`\n`、`\r`）或控制字符（`0x00-0x1F`、`0x7F` 等）。因此 `v1.11.5`、`v1.11.5-rc.1`、`release_2026`、`a1b2c3d` 等常见 tag 默认均可直接部署。
+
+如需为某个服务限定允许部署的 tag 格式（例如只允许 semver 或 commit SHA），可在该服务下配置 Go 正则表达式 `tag_pattern`：
+
+```yaml
+services:
+  web:
+    dir: /srv/web
+    file: compose.yml
+    service: web
+    image: registry.example.com/web
+    tag_pattern: '^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?$'
+```
+
+- 清单加载与 `deploy-agent serve -t` 检查时会校验并预编译 `tag_pattern`，非法正则会直接报错并阻止启动
+- 配置了 `tag_pattern` 后，请求中的 tag 须同时通过基础安全校验与该正则匹配；不匹配时返回 HTTP 400 `invalid_param`，并在错误信息中说明要求的正则格式
+- `tag_pattern` 仅对 tag 模式生效；配置了 `image_ref: digest` 的服务仍只接受 `^sha256:[a-f0-9]{64}$` 格式的 digest
 
 ### 只接受 digest（`image_ref: digest`，可选）
 

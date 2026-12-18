@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -325,6 +326,87 @@ func TestServer_UnknownServiceReturns404(t *testing.T) {
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("expected 404 for unmanaged service, got %d", resp.StatusCode)
+	}
+}
+
+func TestServer_TagValidation(t *testing.T) {
+	const pattern = `^v[0-9]+\.[0-9]+\.[0-9]+$`
+	manifest := &config.Manifest{
+		Version: 1,
+		Services: map[string]config.Service{
+			"default-svc": {
+				Dir:            t.TempDir(),
+				File:           "compose.yml",
+				ComposeService: "app",
+				Image:          "example.com/app",
+				TagEnv:         "IMAGE_TAG",
+			},
+			"strict-svc": {
+				Dir:            t.TempDir(),
+				File:           "compose.yml",
+				ComposeService: "app",
+				Image:          "example.com/app",
+				TagEnv:         "IMAGE_TAG",
+				TagPattern:     pattern,
+			},
+		},
+	}
+	h := startHarnessWith(t, harnessOptions{manifest: manifest})
+	bundle := h.issueClient(t, "ci-web")
+	client := h.httpClient(bundle)
+
+	postDeploy := func(service, tag string) *http.Response {
+		t.Helper()
+		body, _ := json.Marshal(api.DeployRequest{
+			Service: service,
+			Tag:     tag,
+		})
+		resp, err := client.Post("https://"+h.addr+"/v1/deploy", "application/json", bytes.NewReader(body))
+		if err != nil {
+			t.Fatalf("POST /v1/deploy (%s, %q): %v", service, tag, err)
+		}
+		return resp
+	}
+
+	// Default service accepts semver tag v1.11.5.
+	resp := postDeploy("default-svc", "v1.11.5")
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusAccepted {
+		t.Fatalf("default-svc v1.11.5: expected 202, got %d", resp.StatusCode)
+	}
+
+	// Default service rejects newline in tag with 400 invalid_param.
+	resp = postDeploy("default-svc", "v1.11.5\nOTHER=1")
+	var errResp api.ErrorResponse
+	err := json.NewDecoder(resp.Body).Decode(&errResp)
+	resp.Body.Close()
+	if err != nil {
+		t.Fatalf("decode error response: %v", err)
+	}
+	if resp.StatusCode != http.StatusBadRequest || errResp.Code != api.ErrInvalidParam {
+		t.Fatalf("default-svc newline: expected 400 %s, got %d %+v", api.ErrInvalidParam, resp.StatusCode, errResp)
+	}
+
+	// Strict service rejects non-matching tag with 400 invalid_param and pattern in message.
+	resp = postDeploy("strict-svc", "latest")
+	errResp = api.ErrorResponse{}
+	err = json.NewDecoder(resp.Body).Decode(&errResp)
+	resp.Body.Close()
+	if err != nil {
+		t.Fatalf("decode error response: %v", err)
+	}
+	if resp.StatusCode != http.StatusBadRequest || errResp.Code != api.ErrInvalidParam {
+		t.Fatalf("strict-svc latest: expected 400 %s, got %d %+v", api.ErrInvalidParam, resp.StatusCode, errResp)
+	}
+	if !strings.Contains(errResp.Message, pattern) {
+		t.Fatalf("strict-svc latest: expected error message to contain %q, got %q", pattern, errResp.Message)
+	}
+
+	// Strict service accepts matching semver tag.
+	resp = postDeploy("strict-svc", "v1.11.5")
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusAccepted {
+		t.Fatalf("strict-svc v1.11.5: expected 202, got %d", resp.StatusCode)
 	}
 }
 

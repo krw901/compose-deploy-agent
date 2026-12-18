@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -380,10 +381,83 @@ func TestDeployer_RejectsUnknownServiceAndBadTag(t *testing.T) {
 		t.Fatalf("expected ErrServiceNotFound, got %v", err)
 	}
 
-	if _, _, err := dep.StartDeploy(context.Background(), "svc", "1.0.0"); err == nil {
-		t.Fatalf("expected ErrInvalidTag for '1.0.0'")
-	} else if _, ok := asInvalidTag(err); !ok {
-		t.Fatalf("expected ErrInvalidTag, got %v", err)
+	for _, bad := range []string{"", "v1.0\nFOO=bar", "v1.0\rFOO=bar", "v1\x00.0"} {
+		_, _, err := dep.StartDeploy(context.Background(), "svc", bad)
+		if err == nil {
+			t.Fatalf("expected ErrInvalidTag for %q", bad)
+		}
+		if _, ok := asInvalidTag(err); !ok {
+			t.Fatalf("expected ErrInvalidTag for %q, got %v", bad, err)
+		}
+	}
+}
+
+func TestDeployer_DefaultAcceptsSemverTag(t *testing.T) {
+	svc := newTestService(t)
+	runner := newFakeRunner(svc.Image)
+	runner.queueUp(upOutcome{
+		tag:            "v1.11.5",
+		imageID:        "sha256-v1-11-5",
+		hasHealthcheck: true,
+		healthy:        true,
+		running:        true,
+	})
+
+	dep, _ := newTestDeployer(t, svc, runner)
+	deployID, _, err := dep.StartDeploy(context.Background(), "svc", "v1.11.5")
+	if err != nil {
+		t.Fatalf("StartDeploy v1.11.5: %v", err)
+	}
+
+	status := awaitTerminal(t, dep, deployID)
+	if status.Result != api.ResultSuccess {
+		t.Fatalf("expected success, got result=%s message=%s", status.Result, status.Message)
+	}
+	envTag, found, err := dotenv.GetLine(svc.EnvFile(), "IMAGE_TAG")
+	if err != nil {
+		t.Fatalf("read .env: %v", err)
+	}
+	if !found || envTag != "v1.11.5" {
+		t.Fatalf("expected .env IMAGE_TAG=v1.11.5, got %q (found=%v)", envTag, found)
+	}
+}
+
+func TestDeployer_CustomTagPattern(t *testing.T) {
+	const pattern = `^v[0-9]+\.[0-9]+\.[0-9]+$`
+	svc := newTestService(t)
+	svc.TagPattern = pattern
+	runner := newFakeRunner(svc.Image)
+	runner.queueUp(upOutcome{
+		tag:            "v1.11.5",
+		imageID:        "sha256-v1-11-5",
+		hasHealthcheck: true,
+		healthy:        true,
+		running:        true,
+	})
+
+	dep, _ := newTestDeployer(t, svc, runner)
+
+	for _, bad := range []string{"latest", "1.11.5", "v1.11.5\n"} {
+		_, _, err := dep.StartDeploy(context.Background(), "svc", bad)
+		if err == nil {
+			t.Fatalf("expected ErrInvalidTag for %q", bad)
+		}
+		invalid, ok := asInvalidTag(err)
+		if !ok {
+			t.Fatalf("expected ErrInvalidTag for %q, got %v", bad, err)
+		}
+		if bad != "v1.11.5\n" && !strings.Contains(invalid.Error(), pattern) {
+			t.Fatalf("expected error for %q to contain pattern %q, got %q", bad, pattern, invalid.Error())
+		}
+	}
+
+	deployID, _, err := dep.StartDeploy(context.Background(), "svc", "v1.11.5")
+	if err != nil {
+		t.Fatalf("StartDeploy v1.11.5: %v", err)
+	}
+	status := awaitTerminal(t, dep, deployID)
+	if status.Result != api.ResultSuccess {
+		t.Fatalf("expected success, got result=%s message=%s", status.Result, status.Message)
 	}
 }
 

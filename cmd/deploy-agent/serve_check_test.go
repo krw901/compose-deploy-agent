@@ -113,4 +113,18 @@ func Test_loadServeConfig_Errors(t *testing.T) {
 	if _, err := loadServeConfig(manifestPath, t.TempDir()); err == nil {
 		t.Fatal("expected error for uninitialized CA")
 	}
+
+	badManifestPath := filepath.Join(t.TempDir(), "bad-services.yaml")
+	badManifest := "version: 1\nservices:\n  svc:\n    dir: " + filepath.Dir(manifestPath) +
+		"\n    file: compose.yml\n    service: svc\n    image: example.com/svc\n    tag_pattern: '[invalid'\n"
+	if err := os.WriteFile(badManifestPath, []byte(badManifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := loadServeConfig(badManifestPath, dataDir)
+	if err == nil {
+		t.Fatal("expected error for invalid tag_pattern in manifest")
+	}
+	if !strings.Contains(err.Error(), "tag_pattern") {
+		t.Fatalf("expected error to mention tag_pattern, got: %v", err)
+	}
 }
