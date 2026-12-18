@@ -74,7 +74,7 @@ export DEPLOY_AGENT_CREDENTIAL="<CI 密钥引用，内容为 ca issue 输出的�
 | 文档 | 内容 |
 | --- | --- |
 | [docs/agent_install.md](docs/agent_install.md) | 安装、安装向导、systemd、日常运维、`update`、`self-upgrade`、数据目录与 socket 目录权限 |
-| [docs/manifest.md](docs/manifest.md) | `services.yaml` 全部字段：基础字段、向导生成、`image_ref: digest`、`post_deploy`、`access`、`oidc` |
+| [docs/manifest.md](docs/manifest.md) | `services.yaml` 全部字段：基础字段、向导生成、`tag_pattern`、`image_ref: digest`、`post_deploy`、`access`、`oidc` |
 | [docs/auth_mtls.md](docs/auth_mtls.md) | 本机 CA、客户端证书签发、吊销与服务端证书重签 |
 | [docs/auth_oidc.md](docs/auth_oidc.md) | GitHub Actions OIDC 认证：独立入口、token 校验、绑定规则、防重放、客户端锁定服务端证书 |
 | [docs/client.md](docs/client.md) | 在 CI 中调用 `deploy-agent deploy`、参数、行为与退出码、GitHub Actions OIDC workflow 示例 |

@@ -35,6 +35,12 @@ type Service struct {
 	// both as a process env var during pull/config precheck and as a
 	// line written into Dir/.env before `up`. Defaults to IMAGE_TAG.
 	TagEnv string `yaml:"tag_env"`
+	// TagPattern, if set, is a regular expression that requested tags must
+	// match (in addition to the baseline non-empty, no-control-characters
+	// check). Compiled and validated when the manifest is parsed.
+	TagPattern string `yaml:"tag_pattern,omitempty"`
+	// compiledTagPattern holds the compiled TagPattern populated by Parse.
+	compiledTagPattern *regexp.Regexp
 	// ImageRef selects how the deployed version is referenced: "tag"
 	// (default, compose uses image:${TAG_ENV}) or "digest" (compose uses
 	// image@${TAG_ENV}, and only sha256 digests are accepted).
@@ -64,6 +70,23 @@ func (s Service) EffectiveTagEnv() string {
 		return DefaultTagEnv
 	}
 	return s.TagEnv
+}
+
+// CompiledTagPattern returns the compiled TagPattern regular expression,
+// or nil when TagPattern is empty. If Service was constructed directly
+// without Parse, TagPattern is compiled on demand.
+func (s Service) CompiledTagPattern() (*regexp.Regexp, error) {
+	if s.TagPattern == "" {
+		return nil, nil
+	}
+	if s.compiledTagPattern != nil {
+		return s.compiledTagPattern, nil
+	}
+	compiled, err := regexp.Compile(s.TagPattern)
+	if err != nil {
+		return nil, fmt.Errorf("invalid tag_pattern %q: %w", s.TagPattern, err)
+	}
+	return compiled, nil
 }
 
 // Manifest is the parsed and validated contents of services.yaml.
@@ -121,11 +144,11 @@ func Parse(data []byte) (*Manifest, error) {
 	for _, name := range names {
 		svc := m.Services[name]
 		svc = applyServiceDefaults(svc)
-		m.Services[name] = svc
-		err := validateService(name, svc)
+		err := validateService(name, &svc)
 		if err != nil {
 			return nil, err
 		}
+		m.Services[name] = svc
 
 		if dirTagEnv[svc.Dir] == nil {
 			dirTagEnv[svc.Dir] = map[string]string{}
@@ -170,7 +193,7 @@ func applyServiceDefaults(svc Service) Service {
 	return svc
 }
 
-func validateService(name string, svc Service) error {
+func validateService(name string, svc *Service) error {
 	if svc.Dir == "" {
 		return fmt.Errorf("service %q: dir is required", name)
 	}
@@ -188,6 +211,13 @@ func validateService(name string, svc Service) error {
 	}
 	if !tagEnvPattern.MatchString(svc.TagEnv) {
 		return fmt.Errorf("service %q: tag_env %q is not a valid environment variable name", name, svc.TagEnv)
+	}
+	if svc.TagPattern != "" {
+		compiled, err := regexp.Compile(svc.TagPattern)
+		if err != nil {
+			return fmt.Errorf("service %q: invalid tag_pattern %q: %w", name, svc.TagPattern, err)
+		}
+		svc.compiledTagPattern = compiled
 	}
 	switch svc.ImageRef {
 	case "", ImageRefTag, ImageRefDigest:

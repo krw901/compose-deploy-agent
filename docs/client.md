@@ -33,7 +33,7 @@ export DEPLOY_AGENT_CREDENTIAL="<CI 密钥引用，内容为 ca issue 输出的�
 | --- | --- | --- | --- |
 | `--endpoint` | `-e` | 是 | Agent 地址，形如 `https://<vps-ip>:8866`。主机名也可以是服务端证书 SAN 里的域名 |
 | `--service` | `-s` | 是 | 逻辑服务名，须在目标机 `services.yaml` 白名单内 |
-| `--tag` | `-t` | 与 `--digest` 二选一 | 目标镜像 tag，格式 `^[A-Za-z0-9][A-Za-z0-9-]{0,127}$`。建议用不可变 tag（commit SHA、构建号），可变 tag 也能部署，但回滚与幂等判断都以 tag 为准 |
+| `--tag` | `-t` | 与 `--digest` 二选一 | 目标镜像 tag。默认接受任意非空且不含换行符或控制字符的 tag（如 `v1.11.5`、`v1.11.5-rc.1`、`release_2026`、commit SHA）；若服务在 `services.yaml` 中配置了 `tag_pattern`，则还需匹配该正则。建议用不可变 tag，可变 tag 也能部署，但回滚与幂等判断都以 tag 为准 |
 | `--digest` | `-d` | 与 `--tag` 二选一 | 目标镜像 digest，格式 `^sha256:[a-f0-9]{64}$`，只用于清单中配置了 `image_ref: digest` 的服务 |
 | `--credential-env` | 无 | 否，默认 `DEPLOY_AGENT_CREDENTIAL` | 存放 PEM 证书包的环境变量名 |
 | `--poll-timeout` | 无 | 否，默认 `10m` | 提交重试与状态轮询的总时间预算 |

@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -36,6 +37,64 @@ services:
 
 	if _, ok := m.Lookup("unknown"); ok {
 		t.Fatalf("expected unknown service to be absent (allowlist)")
+	}
+	pattern, err := svc.CompiledTagPattern()
+	if err != nil {
+		t.Fatalf("CompiledTagPattern: %v", err)
+	}
+	if pattern != nil {
+		t.Fatalf("expected nil default tag pattern, got %s", pattern.String())
+	}
+}
+
+func TestParse_CustomTagPattern(t *testing.T) {
+	data := []byte(`
+version: 1
+services:
+  svc:
+    dir: /srv/svc
+    file: compose.yml
+    service: app
+    image: example.com/app
+    tag_pattern: '^v[0-9]+\.[0-9]+\.[0-9]+$'
+`)
+	m, err := Parse(data)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	svc, _ := m.Lookup("svc")
+	pattern, err := svc.CompiledTagPattern()
+	if err != nil {
+		t.Fatalf("CompiledTagPattern: %v", err)
+	}
+	if pattern == nil {
+		t.Fatalf("expected compiled tag pattern, got nil")
+	}
+	if !pattern.MatchString("v1.11.5") {
+		t.Fatalf("expected pattern %s to match v1.11.5", pattern.String())
+	}
+	if pattern.MatchString("latest") {
+		t.Fatalf("expected pattern %s not to match latest", pattern.String())
+	}
+}
+
+func TestParse_RejectsInvalidTagPattern(t *testing.T) {
+	data := []byte(`
+version: 1
+services:
+  svc:
+    dir: /srv/svc
+    file: compose.yml
+    service: app
+    image: example.com/app
+    tag_pattern: '[unclosed'
+`)
+	_, err := Parse(data)
+	if err == nil {
+		t.Fatalf("expected error for invalid tag_pattern")
+	}
+	if !strings.Contains(err.Error(), "tag_pattern") {
+		t.Fatalf("expected error to mention tag_pattern, got: %v", err)
 	}
 }
 

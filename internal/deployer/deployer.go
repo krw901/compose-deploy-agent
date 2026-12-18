@@ -218,12 +218,17 @@ func validateRequestedRef(service string, svc config.Service, ref string, isDige
 	return validRefForService(svc, ref)
 }
 
-// validRefForService validates ref against svc's image_ref mode.
+// validRefForService validates ref against svc's image_ref mode and any
+// configured tag_pattern.
 func validRefForService(svc config.Service, ref string) error {
 	if svc.UsesDigest() {
 		return tagfmt.ValidateDigest(ref)
 	}
-	return tagfmt.Validate(ref)
+	pattern, err := svc.CompiledTagPattern()
+	if err != nil {
+		return err
+	}
+	return tagfmt.ValidateWithPattern(ref, pattern)
 }
 
 func newDeployID() (string, error) {

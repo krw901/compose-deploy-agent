@@ -18,6 +18,10 @@ services:
     service: web
     image: registry.example.com/web
     # tag_env: IMAGE_TAG
+    # Optional regex restricting allowed tags for this service. By default
+    # any non-empty tag without newlines or control characters is accepted
+    # (e.g. v1.11.5, v1.11.5-rc.1, release_2026, a1b2c3d).
+    # tag_pattern: '^v[0-9]+\.[0-9]+\.[0-9]+$'
 
   # Digest-only service with a fixed post-deploy command. Its compose file
   # must reference the image as
